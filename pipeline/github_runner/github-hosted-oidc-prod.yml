@@ -1,0 +1,27 @@
+name: Azure OIDC - Environment prod
+
+on:
+  workflow_dispatch:
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  test-prod-oidc:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: prod
+    steps:
+      - name: Azure login (environment subject)
+        uses: azure/login@v3
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Verify Azure identity (read-only)
+        shell: bash
+        run: |
+          set -euo pipefail
+          az account show --query '{subscription:name, subscriptionId:id, tenantId:tenantId}' -o json

@@ -1,0 +1,43 @@
+name: Bootstrap Azure Linux Runner (prod)
+on:
+  workflow_dispatch:
+permissions:
+  id-token: write
+  contents: read
+jobs:
+  bootstrap:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: prod
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/login@v3
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - name: Create GitHub registration token
+        id: registration
+        env:
+          GH_TOKEN: ${{ secrets.RUNNER_ADMIN_TOKEN }}
+        run: |
+          set -euo pipefail
+          token="$(gh api --method POST "repos/${{ github.repository }}/actions/runners/registration-token" --jq .token)"
+          echo "::add-mask::$token"
+          echo "token=$token" >> "$GITHUB_OUTPUT"
+      - name: Bootstrap VM using protected Azure Run Command parameter
+        env:
+          REGISTRATION_TOKEN: ${{ steps.registration.outputs.token }}
+          VM_RG: ${{ vars.RUNNER_RESOURCE_GROUP }}
+          VM_NAME: ${{ vars.RUNNER_VM_NAME }}
+        run: |
+          set -euo pipefail
+          az vm run-command create \
+            --resource-group "$VM_RG" \
+            --vm-name "$VM_NAME" \
+            --run-command-name "bootstrap-github-runner" \
+            --script @scripts/azure-linux-runner-bootstrap.sh \
+            --protected-parameters "runnerToken=$REGISTRATION_TOKEN" \
+            --timeout-in-seconds 3600 \
+            --async-execution false \
+            --output none
