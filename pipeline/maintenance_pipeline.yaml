@@ -1,0 +1,89 @@
+# One-time maintenance pipeline. Do not merge into the normal apply pipeline.
+trigger: none
+pr: none
+
+parameters:
+- name: confirmStateRemoval
+  displayName: 'I reviewed the state entry, backed up the remote state, and approve removal'
+  type: boolean
+  default: false
+- name: resourceAddress
+  displayName: 'Exact Terraform address of the OLD agreement (from state list)'
+  type: string
+  default: 'NOT_SET'
+
+pool:
+  name: Azure Pipelines
+
+variables:
+  tfstate-storagerg: 'rg-tfstate-prd-001'
+  tfstate-storageaccount: 'stzmgtfstateprd001'
+  tfstate-container: 'tfstate'
+  tfstate-filename: 'zmg-connectivity-001/hub.tfstate'
+  tfsubscription: 'stzmgtfstateprd001'
+  subscription: 'mi-hub-deplyoment-prd-001'
+
+steps:
+- task: ms-devlabs.custom-terraform-tasks.custom-terraform-installer-task.TerraformInstaller@1
+  displayName: 'Install Terraform'
+  inputs:
+    terraformVersion: '1.17.3'
+
+- task: ms-devlabs.custom-terraform-tasks.custom-terraform-release-task.TerraformTaskV4@4
+  displayName: 'Initialize existing remote backend'
+  inputs:
+    provider: 'azurerm'
+    command: 'init'
+    backendServiceArm: '$(tfsubscription)'
+    backendAzureRmUseEntraIdForAuthentication: true
+    backendAzureRmUseEnvironmentVariablesForAuthentication: true
+    backendAzureRmResourceGroupName: '$(tfstate-storagerg)'
+    backendAzureRmStorageAccountName: '$(tfstate-storageaccount)'
+    backendAzureRmContainerName: '$(tfstate-container)'
+    backendAzureRmKey: '$(tfstate-filename)'
+
+- task: ms-devlabs.custom-terraform-tasks.custom-terraform-release-task.TerraformTaskV4@4
+  displayName: 'Inspect marketplace agreements in state (read-only)'
+  inputs:
+    provider: 'azurerm'
+    command: 'custom'
+    customCommand: 'state'
+    commandOptions: 'list'
+    environmentServiceNameAzureRM: '$(subscription)'
+
+- ${{ if ne(parameters.resourceAddress, 'NOT_SET') }}:
+  - task: ms-devlabs.custom-terraform-tasks.custom-terraform-release-task.TerraformTaskV4@4
+    displayName: 'Inspect selected agreement (read-only)'
+    inputs:
+      provider: 'azurerm'
+      command: 'custom'
+      customCommand: 'state'
+      commandOptions: 'show "${{ parameters.resourceAddress }}"'
+      environmentServiceNameAzureRM: '$(subscription)'
+
+  - task: ms-devlabs.custom-terraform-tasks.custom-terraform-release-task.TerraformTaskV4@4
+    displayName: 'Dry-run removal (read-only)'
+    inputs:
+      provider: 'azurerm'
+      command: 'custom'
+      customCommand: 'state'
+      commandOptions: 'rm -dry-run "${{ parameters.resourceAddress }}"'
+      environmentServiceNameAzureRM: '$(subscription)'
+
+- ${{ if and(eq(parameters.confirmStateRemoval, true), ne(parameters.resourceAddress, 'NOT_SET')) }}:
+  - task: ms-devlabs.custom-terraform-tasks.custom-terraform-release-task.TerraformTaskV4@4
+    displayName: 'REMOVE old agreement from remote Terraform state (approved)'
+    inputs:
+      provider: 'azurerm'
+      command: 'custom'
+      customCommand: 'state'
+      commandOptions: 'rm "${{ parameters.resourceAddress }}"'
+      environmentServiceNameAzureRM: '$(subscription)'
+
+  - task: ms-devlabs.custom-terraform-tasks.custom-terraform-release-task.TerraformTaskV4@4
+    displayName: 'Review Terraform plan after state cleanup (no apply)'
+    inputs:
+      provider: 'azurerm'
+      command: 'plan'
+      commandOptions: '-input=false'
+      environmentServiceNameAzureRM: '$(subscription)'

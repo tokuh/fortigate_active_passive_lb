@@ -1,0 +1,48 @@
+pool:
+  name: Azure Pipelines
+variables:
+  location: 'westeurope' #'germanywestcentral', 'westeurope' ... etc.
+  tfstate-storagerg: 'rg-tfstate-prd-001'                                 # Storage Account RG Name test
+  tfstate-storageaccount: 'stzmgtfstateprd001'                              # Storage Account Name
+  tfstate-container: 'tfstate'                                    # Storage Account Container Name
+  tfstate-filename: 'zmg-connectivity-001/hub.tfstate'         #Terraform Statefile Name
+  subscription: 'mi-hub-deplyoment-prd-001'                                    #Service Connection Name -> ServiceConnection muss angelegt sein
+  tfsubscription: 'stzmgtfstateprd001'
+steps:
+- task: ms-devlabs.custom-terraform-tasks.custom-terraform-installer-task.TerraformInstaller@1
+  displayName: 'Install Terraform latest'
+ 
+- task: ms-devlabs.custom-terraform-tasks.custom-terraform-release-task.TerraformTaskV4@4
+  displayName: 'Terraform : azurerm init'
+  inputs:
+    backendServiceArm: '$(tfsubscription)'
+    backendAzureRmUseEntraIdForAuthentication: true
+    backendAzureRmUseEnvironmentVariablesForAuthentication: true
+
+    backendAzureRmResourceGroupName: '$(tfstate-storagerg)'
+    backendAzureRmStorageAccountName: '$(tfstate-storageaccount)'
+    backendAzureRmContainerName: '$(tfstate-container)'
+    backendAzureRmKey: '$(tfstate-filename)'
+
+- task: ms-devlabs.custom-terraform-tasks.custom-terraform-release-task.TerraformTaskV4@4
+  displayName: 'Terraform : azurerm plan'
+  inputs:
+    command: plan
+    commandOptions: '-out=tfplan'
+    environmentServiceNameAzureRM: $(subscription)
+  #enabled: false
+ 
+- task: ms-devlabs.custom-terraform-tasks.custom-terraform-release-task.TerraformTaskV4@4
+  displayName: 'Terraform : azurerm apply -auto-approve'
+  inputs:
+    command: apply
+    commandOptions: 'tfplan'
+    environmentServiceNameAzureRM: $(subscription)
+  #enabled: false
+- task: ms-devlabs.custom-terraform-tasks.custom-terraform-release-task.TerraformTaskV4@4
+  displayName: 'Destroy'
+  inputs:
+    command: destroy
+    command-options: '-auto-approve'
+    environmentServiceNameAzureRM: $(subscription)
+  enabled: false
